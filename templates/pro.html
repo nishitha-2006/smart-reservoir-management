@@ -1,0 +1,385 @@
+<!DOCTYPE html>
+<html>
+
+<head>
+
+<title>AI Reservoir Water Management System</title>
+
+<link rel="stylesheet" href="{{ url_for('static', filename='pro.css') }}">
+
+<link rel="stylesheet" href="https://unpkg.com/leaflet/dist/leaflet.css"/>
+
+<script src="https://unpkg.com/leaflet/dist/leaflet.js"></script>
+
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+
+</head>
+
+<body>
+
+<div class="header">
+<h2>AI Reservoir Water Management System</h2>
+</div>
+
+
+<!-- LOGIN PAGE -->
+
+<div id="loginPage" class="section" style="display:block">
+
+<h3>Login</h3>
+
+<input placeholder="Username"><br>
+<input type="password" placeholder="Password"><br>
+
+<button onclick="login()">Login</button>
+
+</div>
+
+
+<!-- NAVIGATION -->
+
+<div id="navbar" class="nav" style="display:none">
+
+<button onclick="showSection('dashboard')">Dashboard</button>
+
+<button onclick="showSection('mapPage')">Reservoir Location</button>
+
+<button onclick="showSection('ai')">AI Water Analysis</button>
+
+</div>
+
+
+
+<!-- DASHBOARD -->
+
+<div id="dashboard" class="section">
+
+<h3>Live Reservoir Sensors</h3>
+
+<div class="cards">
+
+<div class="card">
+<h4>Temperature</h4>
+<p id="temp">--</p>
+</div>
+
+<div class="card">
+<h4>Soil Moisture</h4>
+<p id="soil">--</p>
+</div>
+
+<div class="card">
+<h4>Water Level</h4>
+<p id="water">--</p>
+</div>
+
+</div>
+
+<h3>Live Water Level Dashboard</h3>
+
+<canvas id="liveChart"></canvas>
+
+</div>
+
+
+
+<!-- RESERVOIR MAP PAGE -->
+
+<div id="mapPage" class="section">
+
+<h3>Reservoir Locations</h3>
+
+<input id="name" placeholder="Reservoir Name">
+<input id="lat" placeholder="Latitude">
+<input id="lon" placeholder="Longitude">
+
+<button onclick="addReservoir()">Add Reservoir</button>
+<button onclick="removeReservoir()">Remove Reservoir</button>
+
+<div id="map"></div>
+
+</div>
+
+
+
+<!-- AI ANALYSIS PAGE -->
+
+<div id="ai" class="section">
+
+<h3>AI Water Analysis</h3>
+
+<input id="population" placeholder="Population"><br>
+<input id="area" placeholder="Irrigated Area"><br>
+<input id="rainfall" placeholder="Rainfall"><br>
+
+<button onclick="predict()">Predict Storage</button>
+
+<h4 id="result"></h4>
+
+<hr>
+
+<button onclick="forecast()">Demand Forecast</button>
+
+<canvas id="forecastChart"></canvas>
+
+<hr>
+
+<button onclick="rl()">Reservoir Control (RL)</button>
+
+<p id="rl"></p>
+
+</div>
+
+
+
+<script>
+
+function login(){
+
+document.getElementById("loginPage").style.display="none"
+document.getElementById("navbar").style.display="flex"
+
+showSection("dashboard")
+
+startLiveData()
+
+}
+
+
+
+function showSection(section){
+
+document.querySelectorAll(".section").forEach(s=>{
+s.style.display="none"
+})
+
+document.getElementById(section).style.display="block"
+
+}
+
+
+
+////////////////////////
+// LIVE SENSOR DATA
+////////////////////////
+
+let labels=[]
+let waterValues=[]
+
+let ctx=document.getElementById("liveChart")
+
+let liveChart=new Chart(ctx,{
+type:"line",
+data:{
+labels:labels,
+datasets:[{
+label:"Water Level %",
+data:waterValues,
+borderWidth:2
+}]
+}
+})
+
+function startLiveData(){
+
+setInterval(()=>{
+
+fetch("/live_data")
+.then(res=>res.json())
+.then(data=>{
+
+document.getElementById("temp").innerText=data.temperature
+document.getElementById("soil").innerText=data.soil
+document.getElementById("water").innerText=data.water
+
+labels.push(new Date().toLocaleTimeString())
+waterValues.push(data.water)
+
+if(labels.length>10){
+labels.shift()
+waterValues.shift()
+}
+
+liveChart.update()
+
+})
+
+},3000)
+
+}
+
+
+
+////////////////////////
+// RESERVOIR MAP
+////////////////////////
+
+var map=L.map('map').setView([20,78],5)
+
+L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png')
+.addTo(map)
+
+function loadReservoirs(){
+
+fetch("/get_reservoirs")
+.then(res=>res.json())
+.then(data=>{
+
+data.forEach(r=>{
+
+L.marker([r.lat,r.lon])
+.addTo(map)
+.bindPopup(r.name)
+
+})
+
+})
+
+}
+
+loadReservoirs()
+
+
+
+function addReservoir(){
+
+fetch("/add_reservoir",{
+
+method:"POST",
+headers:{"Content-Type":"application/json"},
+
+body:JSON.stringify({
+
+name:document.getElementById("name").value,
+lat:document.getElementById("lat").value,
+lon:document.getElementById("lon").value
+
+})
+
+}).then(()=>location.reload())
+
+}
+
+
+
+function removeReservoir(){
+
+fetch("/remove_reservoir",{
+
+method:"POST",
+headers:{"Content-Type":"application/json"},
+
+body:JSON.stringify({
+
+name:document.getElementById("name").value
+
+})
+
+}).then(()=>location.reload())
+
+}
+
+
+
+////////////////////////
+// AI PREDICTION
+////////////////////////
+
+function predict(){
+
+fetch("/predict",{
+
+method:"POST",
+headers:{"Content-Type":"application/json"},
+
+body:JSON.stringify({
+
+population:document.getElementById("population").value,
+area:document.getElementById("area").value,
+rainfall:document.getElementById("rainfall").value
+
+})
+
+})
+
+.then(res=>res.json())
+
+.then(data=>{
+
+document.getElementById("result").innerText=
+"Predicted Storage Requirement: "+data.prediction+" Mm³"
+
+})
+
+}
+
+
+
+////////////////////////
+// FORECAST GRAPH
+////////////////////////
+
+let forecastChart
+
+function forecast(){
+
+fetch("/forecast")
+
+.then(res=>res.json())
+
+.then(data=>{
+
+let ctx=document.getElementById("forecastChart")
+
+forecastChart=new Chart(ctx,{
+
+type:"bar",
+
+data:{
+
+labels:[
+"Jan","Feb","Mar","Apr","May","Jun",
+"Jul","Aug","Sep","Oct","Nov","Dec"
+],
+
+datasets:[{
+
+label:"Water Demand Forecast",
+
+data:data.forecast
+
+}]
+
+}
+
+})
+
+})
+
+}
+
+
+
+////////////////////////
+// RL CONTROL
+////////////////////////
+
+function rl(){
+
+fetch("/rl")
+
+.then(res=>res.json())
+
+.then(data=>{
+
+document.getElementById("rl").innerText=
+"RL Suggested Action: "+data.action
+
+})
+
+}
+
+</script>
+
+</body>
+</html>
