@@ -1,89 +1,136 @@
-from flask import Flask, render_template, request, jsonify
+from flask import Flask, request, jsonify, render_template
+from flask_cors import CORS
 import random
 import numpy as np
-from sklearn.linear_model import LinearRegression
+from tensorflow.keras.models import Sequential
+from tensorflow.keras.layers import LSTM, Dense
 
 app = Flask(__name__)
+CORS(app)
 
-reservoirs = [
-    {"name": "Nagarjuna Sagar", "lat": 16.575, "lon": 79.312},
-    {"name": "Srisailam", "lat": 16.072, "lon": 78.868}
-]
 
-X = np.array([
-    [100000, 20000, 150],
-    [150000, 25000, 180],
-    [200000, 30000, 210]
+
+@app.route("/data")
+def data():
+
+    temperature = round(random.uniform(25,35),2)
+    moisture = round(random.uniform(40,80),2)
+    water_level = round(random.uniform(30,100),2)
+
+    return jsonify({
+        "temperature":temperature,
+        "moisture":moisture,
+        "water_level":water_level
+    })
+
+
+
+
+def build_lstm():
+
+    model = Sequential([
+        LSTM(32, input_shape=(3,1)),
+        Dense(1)
+    ])
+
+    model.compile(optimizer='adam', loss='mse')
+
+    return model
+
+
+lstm_model = build_lstm()
+
+X_train = np.array([
+[[8],[20000],[700]],
+[[9],[22000],[750]],
+[[10],[25000],[800]],
+[[11],[27000],[820]],
+[[12],[30000],[850]]
 ])
 
-y = np.array([60, 70, 80])
+y_train = np.array([120,135,150,165,180])
 
-model = LinearRegression()
-model.fit(X, y)
+lstm_model.fit(X_train,y_train,epochs=200,verbose=0)
+
+
+
+
+class ReservoirAgent:
+
+    def __init__(self):
+        self.actions=[5,10,20]
+
+    def decide(self,storage):
+
+        if storage>250:
+            return self.actions[2]
+
+        elif storage>180:
+            return self.actions[1]
+
+        else:
+            return self.actions[0]
+
+
+agent = ReservoirAgent()
+
+
+
+
+@app.route("/analyze",methods=["POST"])
+def analyze():
+
+    data=request.json
+
+    population=float(data["population"])
+    irrigation=float(data["irrigation"])
+    rainfall=float(data["rainfall"])
+    storage=float(data["storage"])
+
+    X_input=np.array([[[population],[irrigation],[rainfall]]])
+
+    forecast_demand=float(lstm_model.predict(X_input,verbose=0)[0][0])
+
+    rl_release=agent.decide(storage)
+
+    updated_storage=storage-rl_release
+
+    evap_loss=0.08*updated_storage
+    risk_buffer=0.15*updated_storage
+
+    easc=updated_storage-(forecast_demand+evap_loss+risk_buffer)
+
+   
+    available=max(updated_storage-forecast_demand,0)
+
+    drinking=available*0.30
+    agriculture=available*0.50
+    industry=available*0.20
+
+    status="Stable System" if easc>0 else "Adaptive Control Needed"
+
+    return jsonify({
+
+        "forecast_demand":round(forecast_demand,2),
+        "rl_release":rl_release,
+        "updated_storage":round(updated_storage,2),
+        "easc":round(easc,2),
+
+        "drinking":round(drinking,2),
+        "agriculture":round(agriculture,2),
+        "industry":round(industry,2),
+
+        "status":status
+
+    })
+
+
+
 
 @app.route("/")
 def home():
     return render_template("pro.html")
 
-@app.route("/live_data")
-def live_data():
 
-    data = {
-        "temperature": random.randint(20,40),
-        "soil": random.randint(30,80),
-        "water": random.randint(40,100)
-    }
-
-    return jsonify(data)
-
-@app.route("/get_reservoirs")
-def get_reservoirs():
-    return jsonify(reservoirs)
-
-@app.route("/add_reservoir", methods=["POST"])
-def add_reservoir():
-
-    data = request.json
-    reservoirs.append(data)
-
-    return jsonify({"status":"added"})
-
-@app.route("/remove_reservoir", methods=["POST"])
-def remove_reservoir():
-
-    name = request.json["name"]
-
-    global reservoirs
-    reservoirs = [r for r in reservoirs if r["name"] != name]
-
-    return jsonify({"status":"removed"})
-
-@app.route("/predict", methods=["POST"])
-def predict():
-
-    data = request.json
-
-    population = int(data["population"])
-    area = int(data["area"])
-    rainfall = int(data["rainfall"])
-
-    result = model.predict([[population, area, rainfall]])
-
-    return jsonify({"prediction": float(result[0])})
-
-@app.route("/forecast")
-def forecast():
-
-    forecast = [random.randint(50,100) for i in range(12)]
-
-    return jsonify({"forecast": forecast})
-
-@app.route("/rl")
-def rl():
-
-    action = random.choice(["Increase Release","Decrease Release","Maintain"])
-
-    return jsonify({"action":action})
-
-if __name__ == "__main__":
+if __name__=="__main__":
     app.run(debug=True)

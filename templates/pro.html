@@ -3,130 +3,110 @@
 
 <head>
 
-<title>AI Reservoir Water Management System</title>
+<title>Smart Reservoir Management</title>
 
 <link rel="stylesheet" href="{{ url_for('static', filename='pro.css') }}">
 
-<link rel="stylesheet" href="https://unpkg.com/leaflet/dist/leaflet.css"/>
-
-<script src="https://unpkg.com/leaflet/dist/leaflet.js"></script>
-
 <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"/>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 
 </head>
 
 <body>
 
-<div class="header">
-<h2>AI Reservoir Water Management System</h2>
-</div>
+<h1>Smart Reservoir Management Dashboard</h1>
 
+<div class="nav">
 
-<!-- LOGIN PAGE -->
-
-<div id="loginPage" class="section" style="display:block">
-
-<h3>Login</h3>
-
-<input placeholder="Username"><br>
-<input type="password" placeholder="Password"><br>
-
-<button onclick="login()">Login</button>
-
-</div>
-
-
-<!-- NAVIGATION -->
-
-<div id="navbar" class="nav" style="display:none">
-
-<button onclick="showSection('dashboard')">Dashboard</button>
-
-<button onclick="showSection('mapPage')">Reservoir Location</button>
-
-<button onclick="showSection('ai')">AI Water Analysis</button>
+<button onclick="showPage('dashboard')">Dashboard</button>
+<button onclick="showPage('map')">Reservoir Location</button>
+<button onclick="showPage('ai')">AI Water Analysis</button>
 
 </div>
 
 
 
-<!-- DASHBOARD -->
+<div id="dashboard" class="page">
 
-<div id="dashboard" class="section">
-
-<h3>Live Reservoir Sensors</h3>
+<h2>Live Reservoir Status</h2>
 
 <div class="cards">
 
 <div class="card">
-<h4>Temperature</h4>
+<h3>Temperature</h3>
 <p id="temp">--</p>
 </div>
 
 <div class="card">
-<h4>Soil Moisture</h4>
-<p id="soil">--</p>
+<h3>Soil Moisture</h3>
+<p id="moisture">--</p>
 </div>
 
 <div class="card">
-<h4>Water Level</h4>
+<h3>Water Level</h3>
 <p id="water">--</p>
 </div>
 
 </div>
 
-<h3>Live Water Level Dashboard</h3>
-
-<canvas id="liveChart"></canvas>
+<canvas id="waterChart"></canvas>
 
 </div>
 
 
 
-<!-- RESERVOIR MAP PAGE -->
 
-<div id="mapPage" class="section">
 
-<h3>Reservoir Locations</h3>
+<div id="map" class="page" style="display:none">
 
-<input id="name" placeholder="Reservoir Name">
-<input id="lat" placeholder="Latitude">
-<input id="lon" placeholder="Longitude">
+<h2>Reservoir Locations in India</h2>
 
-<button onclick="addReservoir()">Add Reservoir</button>
-<button onclick="removeReservoir()">Remove Reservoir</button>
-
-<div id="map"></div>
+<div id="mapid"></div>
 
 </div>
 
 
 
-<!-- AI ANALYSIS PAGE -->
 
-<div id="ai" class="section">
 
-<h3>AI Water Analysis</h3>
+<div id="ai" class="page" style="display:none">
 
-<input id="population" placeholder="Population"><br>
-<input id="area" placeholder="Irrigated Area"><br>
-<input id="rainfall" placeholder="Rainfall"><br>
+<h2>AI Water Analysis</h2>
 
-<button onclick="predict()">Predict Storage</button>
+<div class="container">
 
-<h4 id="result"></h4>
+<div class="card">
 
-<hr>
+<h3>System Inputs</h3>
 
-<button onclick="forecast()">Demand Forecast</button>
+<label>Population (lakhs)</label>
+<input type="number" id="population" value="10">
 
-<canvas id="forecastChart"></canvas>
+<label>Irrigated Area (hectares)</label>
+<input type="number" id="irrigation" value="25000">
 
-<hr>
+<label>Current Storage (Mm³)</label>
+<input type="number" id="storage" value="200">
 
-<button onclick="rl()">Reservoir Control (RL)</button>
+<label>Rainfall (mm)</label>
+<input type="number" id="rainfall" value="850">
 
-<p id="rl"></p>
+<button onclick="analyze()">Run Intelligent Analysis</button>
+
+</div>
+
+
+<div class="card">
+
+<h3>AI System Output</h3>
+
+<div id="result">Waiting for input...</div>
+
+</div>
+
+</div>
 
 </div>
 
@@ -134,246 +114,127 @@
 
 <script>
 
-function login(){
 
-document.getElementById("loginPage").style.display="none"
-document.getElementById("navbar").style.display="flex"
+function showPage(page){
 
-showSection("dashboard")
+document.querySelectorAll(".page").forEach(p=>p.style.display="none")
 
-startLiveData()
+document.getElementById(page).style.display="block"
+
+if(page==="map"){
+setTimeout(()=>{map.invalidateSize()},200)
+}
 
 }
 
 
 
-function showSection(section){
 
-document.querySelectorAll(".section").forEach(s=>{
-s.style.display="none"
-})
+let ctx = document.getElementById("waterChart").getContext("2d")
 
-document.getElementById(section).style.display="block"
-
-}
-
-
-
-////////////////////////
-// LIVE SENSOR DATA
-////////////////////////
-
-let labels=[]
-let waterValues=[]
-
-let ctx=document.getElementById("liveChart")
-
-let liveChart=new Chart(ctx,{
+let chart = new Chart(ctx,{
 type:"line",
 data:{
-labels:labels,
+labels:[],
 datasets:[{
-label:"Water Level %",
-data:waterValues,
-borderWidth:2
+label:"Water Level",
+data:[]
 }]
 }
 })
 
-function startLiveData(){
+async function updateData(){
 
-setInterval(()=>{
+let res = await fetch("/data")
+let data = await res.json()
 
-fetch("/live_data")
-.then(res=>res.json())
-.then(data=>{
+document.getElementById("temp").innerText = data.temperature+" °C"
+document.getElementById("moisture").innerText = data.moisture+" %"
+document.getElementById("water").innerText = data.water_level+" m"
 
-document.getElementById("temp").innerText=data.temperature
-document.getElementById("soil").innerText=data.soil
-document.getElementById("water").innerText=data.water
+chart.data.labels.push(new Date().toLocaleTimeString())
+chart.data.datasets[0].data.push(data.water_level)
 
-labels.push(new Date().toLocaleTimeString())
-waterValues.push(data.water)
-
-if(labels.length>10){
-labels.shift()
-waterValues.shift()
+if(chart.data.labels.length>10){
+chart.data.labels.shift()
+chart.data.datasets[0].data.shift()
 }
 
-liveChart.update()
-
-})
-
-},3000)
+chart.update()
 
 }
 
+setInterval(updateData,2000)
 
 
-////////////////////////
-// RESERVOIR MAP
-////////////////////////
 
-var map=L.map('map').setView([20,78],5)
 
-L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png')
-.addTo(map)
 
-function loadReservoirs(){
+var map = L.map('mapid').setView([22.5937,78.9629],5)
 
-fetch("/get_reservoirs")
-.then(res=>res.json())
-.then(data=>{
+L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png').addTo(map)
 
-data.forEach(r=>{
+var reservoirs=[
+["Srisailam",16.0727,78.8687],
+["Nagarjuna Sagar",16.5800,79.3180],
+["Prakasam Barrage",16.5062,80.6480],
+["Tehri Dam",30.3780,78.4800],
+["Hirakud Dam",21.5170,83.8660],
+["Bhakra Dam",31.4120,76.4330],
+["Sardar Sarovar",21.8280,73.7440],
+["Mettur Dam",11.8000,77.8000]
+]
 
-L.marker([r.lat,r.lon])
-.addTo(map)
-.bindPopup(r.name)
-
+reservoirs.forEach(r=>{
+L.marker([r[1],r[2]]).addTo(map).bindPopup(r[0])
 })
 
-})
-
-}
-
-loadReservoirs()
 
 
 
-function addReservoir(){
 
-fetch("/add_reservoir",{
+function analyze(){
 
-method:"POST",
-headers:{"Content-Type":"application/json"},
-
-body:JSON.stringify({
-
-name:document.getElementById("name").value,
-lat:document.getElementById("lat").value,
-lon:document.getElementById("lon").value
-
-})
-
-}).then(()=>location.reload())
-
-}
-
-
-
-function removeReservoir(){
-
-fetch("/remove_reservoir",{
-
-method:"POST",
-headers:{"Content-Type":"application/json"},
-
-body:JSON.stringify({
-
-name:document.getElementById("name").value
-
-})
-
-}).then(()=>location.reload())
-
-}
-
-
-
-////////////////////////
-// AI PREDICTION
-////////////////////////
-
-function predict(){
-
-fetch("/predict",{
-
-method:"POST",
-headers:{"Content-Type":"application/json"},
-
-body:JSON.stringify({
+const payload={
 
 population:document.getElementById("population").value,
-area:document.getElementById("area").value,
+irrigation:document.getElementById("irrigation").value,
+storage:document.getElementById("storage").value,
 rainfall:document.getElementById("rainfall").value
 
-})
+}
+
+fetch("/analyze",{
+
+method:"POST",
+headers:{"Content-Type":"application/json"},
+body:JSON.stringify(payload)
 
 })
 
 .then(res=>res.json())
-
 .then(data=>{
 
-document.getElementById("result").innerText=
-"Predicted Storage Requirement: "+data.prediction+" Mm³"
+document.getElementById("result").innerHTML=
 
-})
+`
+<b>LSTM Forecast Demand:</b> ${data.forecast_demand} Mm³<br><br>
 
-}
+<b>RL Suggested Release:</b> ${data.rl_release} Mm³<br>
+<b>Updated Storage:</b> ${data.updated_storage} Mm³<br><br>
 
+<b>Effective Adaptive Storage Capacity:</b>
+<span class="highlight">${data.easc} Mm³</span><br><br>
 
+<h3>Water Allocation</h3>
 
-////////////////////////
-// FORECAST GRAPH
-////////////////////////
+💧 Drinking: ${data.drinking} Mm³<br>
+🌾 Agriculture: ${data.agriculture} Mm³<br>
+🏭 Industry: ${data.industry} Mm³<br><br>
 
-let forecastChart
+<b>Status:</b> ${data.status}
 
-function forecast(){
-
-fetch("/forecast")
-
-.then(res=>res.json())
-
-.then(data=>{
-
-let ctx=document.getElementById("forecastChart")
-
-forecastChart=new Chart(ctx,{
-
-type:"bar",
-
-data:{
-
-labels:[
-"Jan","Feb","Mar","Apr","May","Jun",
-"Jul","Aug","Sep","Oct","Nov","Dec"
-],
-
-datasets:[{
-
-label:"Water Demand Forecast",
-
-data:data.forecast
-
-}]
-
-}
-
-})
-
-})
-
-}
-
-
-
-////////////////////////
-// RL CONTROL
-////////////////////////
-
-function rl(){
-
-fetch("/rl")
-
-.then(res=>res.json())
-
-.then(data=>{
-
-document.getElementById("rl").innerText=
-"RL Suggested Action: "+data.action
+`
 
 })
 
